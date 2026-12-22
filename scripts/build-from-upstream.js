@@ -245,8 +245,12 @@ function getWindowsPackageVersion() {
   return version;
 }
 
-function createWindowsArchiveName(appVersion, codexCliVersion) {
-  return `Codex-win-x64-${appVersion}-cli-${codexCliVersion}.7z`;
+function createWindowsArchiveName(appVersion, codexCliVersion, variant = "skydive") {
+  if (variant !== "skydive" && variant !== "noskydive") {
+    throw new Error(`Unknown Windows archive variant: ${variant}`);
+  }
+  const suffix = variant === "noskydive" ? "-noskydive" : "";
+  return `Codex-win-x64-${appVersion}-cli-${codexCliVersion}${suffix}.7z`;
 }
 
 function resolveCodexVendor(platform) {
@@ -411,21 +415,26 @@ async function buildWin(platform) {
   const cliVersion = resolveWindowsCodexVersion();
   const archiveName = createWindowsArchiveName(appVersion, cliVersion);
   const archivePath = path.join(OUT_DIR, archiveName);
+  const noSkydiveArchiveName = createWindowsArchiveName(appVersion, cliVersion, "noskydive");
+  const noSkydiveArchivePath = path.join(OUT_DIR, noSkydiveArchiveName);
   const stamp = path.join(OUT_DIR, ".windows-build.json");
+  const noSkydiveStamp = path.join(OUT_DIR, ".windows-build-noskydive.json");
   // CI 每次从干净输出构建；本地重复构建校验全部源文件及归档后才复用。
   const input = process.env.CI ? null : fingerprint([
     appDir, asarDir, path.join(extractDir, "AppxManifest.xml"),
     __filename, require.resolve("./build-cache"),
     path.join(__dirname, "package-lock.json"), path.join(PROJECT_ROOT, "package-lock.json"),
   ], JSON.stringify([windowsPackageVersion, cliVersion, process.platform, process.arch, process.version]));
-  if (input && isBuildCurrent(stamp, input, archivePath)) {
-    console.log(`   [cache] verified unchanged inputs and archive: ${archivePath}`);
+  if (input && isBuildCurrent(stamp, input, archivePath) && isBuildCurrent(noSkydiveStamp, input, noSkydiveArchivePath)) {
+    console.log(`   [cache] verified unchanged inputs and archives: ${archivePath}, ${noSkydiveArchivePath}`);
     return;
   }
 
   // Copy app/ to output
   const outAppDir = path.join(OUT_DIR, "win");
+  const noSkydiveAppDir = path.join(OUT_DIR, "win-noskydive");
   clearDir(outAppDir);
+  clearDir(noSkydiveAppDir);
   const outApp = path.join(outAppDir, "Codex-win32-x64");
   console.log("   [copy] MSIX app/ -> out/");
   copyRecursive(appDir, outApp);
@@ -465,7 +474,7 @@ async function buildWin(platform) {
   const codexBundle = replaceWindowsCodexBundle(resourcesDir, cliVersion);
 
   // 生成 7z 全量包
-  fs.writeFileSync(path.join(outApp, "build-info.json"), JSON.stringify({
+  const buildInfo = {
     appVersion,
     windowsPackageVersion,
     entryExecutable: entryRelativePath.split(path.sep).join("/"),
@@ -473,7 +482,9 @@ async function buildWin(platform) {
     codexCliVersion: codexBundle.version,
     codexPackageIntegrity: codexBundle.integrity,
     codexExecutableSha256: codexBundle.hashes,
-  }, null, 2) + "\n");
+    skydiveVariant: "skydive",
+  };
+  fs.writeFileSync(path.join(outApp, "build-info.json"), JSON.stringify(buildInfo, null, 2) + "\n");
   fs.rmSync(archivePath, { force: true });
   console.log(`   [7z] ${archiveName}`);
   execSync(`7zz a -t7z -m0=lzma2 -mx=5 -ms=on "${archivePath}" .`, { cwd: outApp });
@@ -482,6 +493,29 @@ async function buildWin(platform) {
 
   const sizeMiB = (fs.statSync(archivePath).size / 1048576).toFixed(1);
   console.log(`   [ok] ${archivePath} (${sizeMiB} MiB)`);
+
+  // 无 Skydive 精简版：复用主包，仅删除 Skydive 资源。
+  // 应用检查 resources/skydive/Skydive.exe 是否存在，缺失时不会创建 Skydive 入口。
+  console.log("   [noskydive] copy and remove resources/skydive");
+  const noSkydiveApp = path.join(noSkydiveAppDir, "Codex-win32-x64");
+  copyRecursive(outApp, noSkydiveApp);
+  const skydiveResources = path.join(noSkydiveApp, "resources", "skydive");
+  if (!fs.existsSync(skydiveResources)) {
+    throw new Error("Skydive resources are missing; cannot build noskydive variant");
+  }
+  fs.rmSync(skydiveResources, { recursive: true, force: true });
+  fs.writeFileSync(path.join(noSkydiveApp, "build-info.json"), JSON.stringify({
+    ...buildInfo,
+    skydiveVariant: "noskydive",
+  }, null, 2) + "\n");
+  fs.rmSync(noSkydiveArchivePath, { force: true });
+  console.log(`   [7z] ${noSkydiveArchiveName}`);
+  execSync(`7zz a -t7z -m0=lzma2 -mx=5 -ms=on "${noSkydiveArchivePath}" .`, { cwd: noSkydiveApp });
+  execFileSync("7zz", ["t", noSkydiveArchivePath], { stdio: "inherit" });
+  if (input) saveBuild(noSkydiveStamp, input, noSkydiveArchivePath);
+
+  const noSkydiveSizeMiB = (fs.statSync(noSkydiveArchivePath).size / 1048576).toFixed(1);
+  console.log(`   [ok] ${noSkydiveArchivePath} (${noSkydiveSizeMiB} MiB)`);
 }
 
 // ─── ASAR integrity ─────────────────────────────────────────────

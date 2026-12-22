@@ -9,6 +9,7 @@ const RELEASE = {
   body: REAL_BODY,
   assets: [
     { name: "Codex-win-x64-26.915.31945-cli-0.155.1.7z" },
+    { name: "Codex-win-x64-26.915.31945-cli-0.155.1-noskydive.7z" },
     { name: "SHA256SUMS.txt" },
   ],
 };
@@ -85,17 +86,33 @@ test("7z 或校验文件缺失、归档版本不匹配时不跳过", () => {
   for (const assets of [
     [RELEASE.assets[0]],
     [RELEASE.assets[1]],
-    [{ name: "Codex-win-x64-26.915.31946-cli-0.155.1.7z" }, RELEASE.assets[1]],
+    [RELEASE.assets[2]],
+    [RELEASE.assets[0], RELEASE.assets[2]],
+    [RELEASE.assets[1], RELEASE.assets[2]],
+    [{ name: "Codex-win-x64-26.915.31946-cli-0.155.1.7z" }, RELEASE.assets[1], RELEASE.assets[2]],
   ]) {
     assert.equal(evaluateSkip([{ ...RELEASE, assets }], "26.915.4065.0", "0.155.1"), false);
   }
+});
+
+test("旧版只发布单个 7z 时不跳过，确保补上无 Skydive 包", () => {
+  const releases = [{
+    ...RELEASE,
+    assets: [RELEASE.assets[0], RELEASE.assets[2]],
+  }];
+
+  assert.equal(evaluateSkip(releases, "26.915.4065.0", "0.155.1"), false);
 });
 
 test("发布标签与 CLI 不匹配时不跳过", () => {
   const releases = [{
     ...RELEASE,
     tag_name: "v26.915.31945-cli-0.156.0",
-    assets: [{ name: "Codex-win-x64-26.915.31945-cli-0.156.0.7z" }, RELEASE.assets[1]],
+    assets: [
+      { name: "Codex-win-x64-26.915.31945-cli-0.156.0.7z" },
+      { name: "Codex-win-x64-26.915.31945-cli-0.156.0-noskydive.7z" },
+      RELEASE.assets[2],
+    ],
   }];
   assert.equal(evaluateSkip(releases, "26.915.4065.0", "0.155.1"), false);
 });

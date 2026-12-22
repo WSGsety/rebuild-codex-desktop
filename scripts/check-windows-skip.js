@@ -37,13 +37,16 @@ function evaluateSkip(releases, msixVersion, cliVersion) {
   return (releases || []).some((release) => {
     const versions = releaseVersions(release.body);
     const assets = new Set((release.assets || []).map((asset) => asset.name));
+    const archiveName = `Codex-win-x64-${release.tag_name?.slice(1)}.7z`;
+    const noSkydiveArchiveName = archiveName.replace(/\.7z$/, "-noskydive.7z");
     // 只匹配当前格式的完整资产，旧 ZIP 不能阻止迁移后的首次 7z 发布。
     return !!versions &&
       versions.msix === msixVersion &&
       versions.cli === cliVersion &&
       release.tag_name?.startsWith("v") &&
       release.tag_name.endsWith(`-cli-${cliVersion}`) &&
-      assets.has(`Codex-win-x64-${release.tag_name.slice(1)}.7z`) &&
+      assets.has(archiveName) &&
+      assets.has(noSkydiveArchiveName) &&
       assets.has("SHA256SUMS.txt");
   });
 }

@@ -19,6 +19,7 @@ const PATCHES = [
   "patch-plugin-auth.js",
   "patch-updater.js",
   "patch-contained-core.js",
+  "patch-skydive-portable.js",
 ];
 
 function main() {

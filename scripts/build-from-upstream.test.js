@@ -89,6 +89,18 @@ test("Windows 产物名同时展示 App 与 CLI 版本", () => {
   assert.equal(name, "Codex-win-x64-26.707.31428-cli-0.128.0.7z");
 });
 
+test("无 Skydive 精简版使用独立的产物名", () => {
+  // Arrange / Act
+  const name = createWindowsArchiveName("26.1215.41732", "0.179.0", "noskydive");
+
+  // Assert
+  assert.equal(name, "Codex-win-x64-26.1215.41732-cli-0.179.0-noskydive.7z");
+});
+
+test("拒绝未知的 Windows 产物变体", () => {
+  assert.throws(() => createWindowsArchiveName("1.2.3", "0.1.0", "typo"), /Unknown Windows archive variant/);
+});
+
 test("官方 Windows CLI 包使用完整的四文件映射", () => {
   // Arrange
   const expected = [
